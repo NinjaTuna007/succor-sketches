@@ -1,4 +1,4 @@
-// Passive UBX byte parser for owtt_stick_v2.
+// Passive UBX byte parser for owtt_teensy.
 //
 // Feed every GNSS UART byte. The parser checks framing and the Fletcher
 // checksum of every UBX frame. It copies a payload out only for

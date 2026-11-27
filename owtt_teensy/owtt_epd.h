@@ -2,12 +2,15 @@
 //
 // Landscape 3-line glance UI. Full-screen fill encodes severity:
 //   white = OK, red = needs attention, black = offline / no link.
-// Pins match eink_test. Full refreshes are coalesced: dirty flag +
+// Full refreshes are coalesced: dirty flag +
 // EPD_MIN_REFRESH_MS (default 180s per Adafruit guidance). Mode/id/config/
 // timing/severity changes use the shorter EPD_PRIORITY_REFRESH_MS (~20s).
 //
 // display.display() blocks ~13 s on this panel (BUSY pin unwired). That
 // call runs on a TeensyThreads worker so the OWTT main loop never stalls.
+//
+// owtt_epd_begin() probes the breakout's SPI SRAM once. If nothing answers,
+// the thread is not started and later calls return without touching SPI.
 #pragma once
 
 #include <Arduino.h>
@@ -43,6 +46,8 @@ struct OwttEpdStatus {
 };
 
 void owtt_epd_begin();
+// True only after owtt_epd_begin() found the breakout SRAM.
+bool owtt_epd_present();
 void owtt_epd_set_status(const OwttEpdStatus &status);
 void owtt_epd_mark_dirty();
 // Mark dirty and bypass the min-interval gate (next service() will queue a paint).

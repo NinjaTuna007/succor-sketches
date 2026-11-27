@@ -1,6 +1,6 @@
-// owtt_stick_v2
+// owtt_teensy
 //
-// Same host protocol, timing, and e-ink panel as owtt_stick_v1.
+// OWTT front-end for the sticks. The LoLo tube moves to it at its next reflash.
 // Read README.md in this folder first. It says which file owns what,
 // and why loop() runs in the order below.
 // The command and timing writeup is the comment at the top of owtt_radio.cpp.
@@ -13,8 +13,6 @@
 //   owtt_epd     the tricolor status panel
 //   owtt_frame   how a $B/$K/#B record is cut out of the byte stream
 //   owtt_ubx     UBX framing and checksum
-//
-// Do not flash v2 until a bench #I.
 
 #include "owtt_state.h"
 #include "owtt_io.h"

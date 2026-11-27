@@ -1,13 +1,13 @@
-# owtt_stick_v2
+# owtt_teensy
 
-Same stick firmware as `owtt_stick_v1`: host protocol, OCXO timing, GNSS bridge, and the e-ink panel. v1 is one long file. v2 is the same behavior split into files so you can open the part you are working on.
+The OWTT front-end firmware for the sticks (and for the LoLo tube from its next reflash; it runs `OWTT_Modem_LOLO_ver3` until then): host protocol, OCXO timing, GNSS bridge, and the e-ink panel. Each part is its own file so you can open the one you are working on.
 
-Start here, then `owtt_stick_v2.ino`. The command and timing writeup is the comment at the top of `owtt_radio.cpp`.
+Start here, then `owtt_teensy.ino`. The command and timing writeup is the comment at the top of `owtt_radio.cpp`.
 
 ## How to read it
 
 1. This page, for the map.
-2. `owtt_stick_v2.ino`. That is the whole loop. If you understand the order of calls there, you understand what the board does each time around.
+2. `owtt_teensy.ino`. That is the whole loop. If you understand the order of calls there, you understand what the board does each time around.
 3. The top of `owtt_radio.cpp` when you need `$Y`, `$G`, `$K`, `$Z`, the on-air timestamp, or `#I`.
 4. One other file only when the loop calls into it. The `.h` next to a `.cpp` is the short list of functions other files are allowed to call. Everything else in that `.cpp` is private to it.
 
@@ -31,7 +31,7 @@ The GPT2 input-capture unit latches the counter on the PPS edge (pin 40) and the
 
 | File | What it owns |
 |---|---|
-| `owtt_stick_v2.ino` | `setup` and `loop` |
+| `owtt_teensy.ino` | `setup` and `loop` |
 | `owtt_radio.cpp` | `$Y` `$G` `$K` `$Z`, scheduled `$B`, receiver `#I` |
 | `owtt_clock.cpp` | 10 MHz counter, PPS, holdover, OCXO calibration, `#TEMPMON` |
 | `owtt_gnss.cpp` | X20P bridge and binding UTC to a PPS edge |
@@ -53,4 +53,9 @@ Tools → USB Type → Dual Serial.
 
 The board boots in wire mode: host bytes go to the modem, modem bytes go to the host, until a `$Y` says otherwise.
 
-v1 is the sketch on the boards today. Compile v2 as much as you like. Flash it only after a bench check of `#I` against v1.
+## Build and flash
+
+```bash
+arduino-cli compile --fqbn teensy:avr:teensy41:usb=serial2 owtt_teensy
+arduino-cli upload  --fqbn teensy:avr:teensy41:usb=serial2 --port <usb port> owtt_teensy
+```

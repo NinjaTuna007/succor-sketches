@@ -1,4 +1,4 @@
-// Host and modem byte pipes for owtt_stick_v2.
+// Host and modem byte pipes for owtt_teensy.
 //
 // The sketch owns one FrameAssembler per direction and only calls
 // fa_push / fa_pop_host / fa_pop_modem. fa_host_tx_header is also public

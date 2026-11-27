@@ -1,13 +1,13 @@
 #pragma once
 // Pins, baud rates, limits, and the shared types.
-// The loop is owtt_stick_v2.ino.
+// The loop is owtt_teensy.ino.
 
 #include <Arduino.h>
 #include <EEPROM.h>
 #include <ctype.h>
 
 #if !defined(USB_DUAL_SERIAL) && !defined(USB_TRIPLE_SERIAL)
-  #error "owtt_stick_v2 requires the 'Dual Serial' (or 'Triple Serial') USB type: Arduino IDE > Tools > USB Type > Dual Serial. SerialUSB1 is the GNSS bridge port."
+  #error "owtt_teensy requires the 'Dual Serial' (or 'Triple Serial') USB type: Arduino IDE > Tools > USB Type > Dual Serial. SerialUSB1 is the GNSS bridge port."
 #endif
 #include <stdlib.h>
 #include <string.h>

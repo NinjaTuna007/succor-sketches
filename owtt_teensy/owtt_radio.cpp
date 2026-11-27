@@ -1,11 +1,11 @@
-// Protocol and timing notes for owtt_stick_v2.
-// The sketch tab is owtt_stick_v2.ino. This behavior lives in
+// Protocol and timing notes for owtt_teensy.
+// The sketch tab is owtt_teensy.ino. This behavior lives in
 // owtt_io, owtt_clock, owtt_gnss, and owtt_radio.
 // The e-ink panel is owtt_epd. Status also goes out on the host serial lines.
 //
 // Teensy 4.1 bridge between Host (LoLo or Frigates) and Succorfish modem.
 //
-// ver2 adds a telemetry frame on top of ver1's GPS broadcast:
+// Two payloads ride on the scheduled broadcast: GPS ($G) and telemetry ($K).
 //   - Host command "$K<nn><payload>" stores opaque telemetry (length-prefixed
 //     so the payload may contain CR/LF/NUL). ASCII "$K<payload>\\r\\n" still
 //     works when the two bytes after "$K" are not digits.
