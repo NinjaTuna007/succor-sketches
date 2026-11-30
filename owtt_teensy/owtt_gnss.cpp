@@ -205,7 +205,7 @@ static void maybe_bind_gnss_utc_to_current_epoch()
   }
 
   const int32_t after_pps_ticks =
-    (int32_t)(gnss_utc.received_counter_us - current_epoch_us);
+    (int32_t)(gnss_utc.received_counter_tick - current_epoch_tick);
 
   if (after_pps_ticks < 0) {
     return;
@@ -322,7 +322,7 @@ static void handle_ubx_nav_timeutc(const uint8_t payload[20])
   }
 
   next.received_ms = millis();
-  next.received_counter_us = OCXO_counter_us();
+  next.received_counter_tick = OCXO_counter_tick();
   next.valid = true;
 
   gnss_utc = next;

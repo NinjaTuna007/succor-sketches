@@ -42,7 +42,7 @@ extern bool tx_auto_due;
 extern GnssUtcState gnss_utc;
 
 
-// Absolute UTC label associated with current_epoch_us. Once initialized from
+// Absolute UTC label associated with current_epoch_tick. Once initialized from
 // a valid UBX-NAV-TIMEUTC message, it advances on real and holdover epochs.
 extern bool current_epoch_utc_valid;
 
@@ -98,7 +98,9 @@ extern uint32_t holdover_age_s;
 extern uint32_t epoch_count;
 
 
-extern uint32_t current_epoch_us;
+// GPT2 counter (10 MHz ticks, 0.1 us) at the current epoch edge, real or
+// holdover.
+extern uint32_t current_epoch_tick;
 
 extern bool pps_valid;
 

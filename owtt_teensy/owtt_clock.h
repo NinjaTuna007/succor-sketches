@@ -15,9 +15,10 @@ void ocxo_cal_report();
 void ocxo_cal_service();
 void pps_cal_reset();
 void ocxo_cal_refresh_now();
-uint32_t OCXO_counter_us();
+// Raw GPT2_CNT: 10 MHz ticks (0.1 us), wraps every 429.5 s.
+uint32_t OCXO_counter_tick();
 char timing_mode_code(TimingMode mode);
-bool utc_timestamp_for_counter( uint32_t counter_us, uint64_t *out_timestamp_us, int64_t *out_epoch_second, uint32_t *out_fraction_us);
+bool utc_timestamp_for_counter( uint32_t counter_tick, uint64_t *out_timestamp_us, int64_t *out_epoch_second, uint32_t *out_fraction_us);
 void gpt2_extclk_capture_init();
 void process_timing_events();
 bool consume_delta( int32_t *out_delta_us, bool *out_utc_valid, int64_t *out_utc_second, uint32_t *out_holdover_age_s, uint32_t *out_gnss_age_ms, char *out_timing_mode, uint32_t *out_decode_delay_ms);

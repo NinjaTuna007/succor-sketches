@@ -55,7 +55,7 @@ uint32_t holdover_age_s = 0;
 
 uint32_t epoch_count = 0;
 
-uint32_t current_epoch_us = 0;
+uint32_t current_epoch_tick = 0;
 
 bool pps_valid = false;
 

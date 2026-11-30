@@ -261,7 +261,7 @@ struct GnssUtcState {
   int64_t unix_second;
 
   uint32_t received_ms;
-  uint32_t received_counter_us;
+  uint32_t received_counter_tick; // GPT2 counter (10 MHz ticks) on arrival
 };
 
 struct GnssNmeaObserver {

@@ -151,7 +151,7 @@
 //   $ZIGNOREPPSAFTER=0    Never ignore PPS (default; all normal sticks).
 //                         Clears any armed deadline; next real PPS re-locks.
 //   $ZIGNOREPPSAFTER=N    After N seconds from *this command* (not Teensy boot),
-//                         stop accepting real PPS captures. last_real_pps_us
+//                         stop accepting real PPS captures. last_real_pps_tick
 //                         then goes stale and timing drifts into OCXO holdover
 //                         (PPS_TIMEOUT_TICKS later), as if the PPS wire were cut.
 //                         Payloads are stamped 'H' and $ZUTC? reports HOLDOVER.
@@ -673,7 +673,7 @@ static bool send_timestamped_broadcast(
   uint32_t tx_fraction_us = 0;
 
   if (!utc_timestamp_for_counter(
-        OCXO_counter_us(),
+        OCXO_counter_tick(),
         &tx_time_us,
         &tx_epoch_second,
         &tx_fraction_us)) {

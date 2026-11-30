@@ -81,7 +81,9 @@ static volatile uint32_t cmp_stamp = 0;
 // mod-2^32 arithmetic the free-running counter needs.
 static volatile uint64_t next_compare_q32 = 0;
 
-static uint32_t last_real_pps_us = 0; // Time of last synchronisation
+// GPT2 counter (10 MHz ticks) at the last accepted real PPS edge. Holdover
+// counts its virtual epochs from here.
+static uint32_t last_real_pps_tick = 0;
 
 static int32_t pending_delta_us = 0;
 
@@ -631,7 +633,7 @@ void ocxo_cal_refresh_now()
 }
 
 
-uint32_t OCXO_counter_us()
+uint32_t OCXO_counter_tick()
 {
   return GPT2_CNT;
 }
@@ -691,10 +693,10 @@ static bool pps_ignored_now()
 
 // Build an absolute UTC timestamp from the UTC-labelled epoch and the OCXO
 // counter. This does not use serial-message arrival time for the fractional
-// timestamp. The serial UTC message labels the second; GPT2 supplies the
-// microseconds inside it.
+// timestamp. The serial UTC message labels the second; GPT2 ticks, converted
+// by ticks_to_us, supply the fraction inside it.
 bool utc_timestamp_for_counter(
-  uint32_t counter_us,
+  uint32_t counter_tick,
   uint64_t *out_timestamp_us,
   int64_t *out_epoch_second,
   uint32_t *out_fraction_us)
@@ -708,16 +710,16 @@ bool utc_timestamp_for_counter(
   }
 
   int64_t second = current_epoch_utc_second;
-  uint32_t ref = current_epoch_us;
+  uint32_t ref = current_epoch_tick;
 
   // If a capture belongs to the immediately previous epoch, move both the
   // counter reference and UTC label back together.
-  if ((int32_t)(counter_us - ref) < 0) {
+  if ((int32_t)(counter_tick - ref) < 0) {
     ref -= epoch_ticks();
     second--;
   }
 
-  const uint32_t elapsed_ticks = (uint32_t)(counter_us - ref);
+  const uint32_t elapsed_ticks = (uint32_t)(counter_tick - ref);
 
   // This also handles the small window where an epoch interrupt occurred but
   // the main loop has not processed it yet. Whole seconds are counted in the
@@ -867,11 +869,11 @@ static void handle_epoch_event(uint32_t t_epoch, bool real_pps)
   // timestamp, no label advance (per-call ++ used to double-count here).
   uint32_t elapsed = 1;
   if (pps_valid) {
-    const uint32_t dt = (uint32_t)(t_epoch - current_epoch_us);
+    const uint32_t dt = (uint32_t)(t_epoch - current_epoch_tick);
     elapsed = (dt + epoch_ticks() / 2U) / epoch_ticks();
   }
 
-  current_epoch_us = t_epoch;
+  current_epoch_tick = t_epoch;
   pps_valid = true;
   epoch_count += elapsed;
 
@@ -912,7 +914,7 @@ static void handle_epoch_event(uint32_t t_epoch, bool real_pps)
   }
 
   if (real_pps) {
-    last_real_pps_us = t_epoch;
+    last_real_pps_tick = t_epoch;
     timing_mode = TIMING_PPS_LOCKED;
 
     gpt2_schedule_epoch_train(t_epoch, 1);
@@ -936,7 +938,7 @@ static void handle_epoch_event(uint32_t t_epoch, bool real_pps)
 
 static uint32_t epoch_ref_for_capture(uint32_t t_capture)
 {
-  uint32_t ref = current_epoch_us;
+  uint32_t ref = current_epoch_tick;
 
   // If the captured flag timestamp is before the current epoch edge,
   // then the flag actually belongs to the previous epoch.
@@ -964,10 +966,10 @@ static void handle_rxs_event(uint32_t t_rxs)
     return;
   }
 
-  uint32_t ref_epoch_us = epoch_ref_for_capture(t_rxs);
+  uint32_t ref_epoch_tick = epoch_ref_for_capture(t_rxs);
 
   pending_delta_us =
-    (int32_t)ticks_to_us((uint32_t)(t_rxs - ref_epoch_us));
+    (int32_t)ticks_to_us((uint32_t)(t_rxs - ref_epoch_tick));
   pending_delta_ms = millis();
   pending_delta_valid = true;
   pending_delta_holdover_age_s = holdover_age_s;
@@ -981,15 +983,15 @@ static void handle_rxs_event(uint32_t t_rxs)
 
   // epoch_ref_for_capture() can select the previous epoch when PPS and RxS
   // interrupts are processed together in the main loop.
-  if (pending_delta_utc_valid && ref_epoch_us != current_epoch_us) {
+  if (pending_delta_utc_valid && ref_epoch_tick != current_epoch_tick) {
     pending_delta_utc_second--;
   }
 
 #if ENABLE_USB_DEBUG
   Serial.print("Rx flag captured delta_us=");
   Serial.print(pending_delta_us);
-  Serial.print(", ref_epoch_us=");
-  Serial.println(ref_epoch_us);
+  Serial.print(", ref_epoch_tick=");
+  Serial.println(ref_epoch_tick);
 #endif
 }
 
@@ -1000,8 +1002,8 @@ static void maybe_enter_holdover()
     return;
   }
 
-  uint32_t now = OCXO_counter_us();
-  uint32_t since_last_pps = (uint32_t)(now - last_real_pps_us);
+  uint32_t now = OCXO_counter_tick();
+  uint32_t since_last_pps = (uint32_t)(now - last_real_pps_tick);
 
   if (since_last_pps <= PPS_TIMEOUT_TICKS) {
     return;
@@ -1013,7 +1015,7 @@ static void maybe_enter_holdover()
   }
 
   // Account for each virtual epoch that has already elapsed since the last
-  // real PPS. The previous implementation moved current_epoch_us forward
+  // real PPS. The previous implementation moved current_epoch_tick forward
   // without incrementing epoch_count, which also made an absolute UTC label
   // lag by one second after entering holdover.
   timing_mode = TIMING_HOLDOVER;
@@ -1023,11 +1025,11 @@ static void maybe_enter_holdover()
   // does not walk off at the oscillator's frequency offset.
   for (uint32_t i = 1; i <= missed_epochs; i++) {
     const uint64_t pos_q32 =
-      ((uint64_t)last_real_pps_us << 32) + epoch_step_q32 * (uint64_t)i;
+      ((uint64_t)last_real_pps_tick << 32) + epoch_step_q32 * (uint64_t)i;
     handle_epoch_event((uint32_t)(pos_q32 >> 32), false);
   }
 
-  gpt2_schedule_epoch_train(last_real_pps_us, missed_epochs + 1U);
+  gpt2_schedule_epoch_train(last_real_pps_tick, missed_epochs + 1U);
   gpt2_enable_compare_irq();
 
   // Record the rate the holdover actually inherits, and the ring depth behind
@@ -1166,11 +1168,11 @@ void bench_epoch_stop()
 
 void bench_epoch_start(int64_t unix_second)
 {
-  const uint32_t now = OCXO_counter_us();
+  const uint32_t now = OCXO_counter_tick();
   noInterrupts();
   cmp_pending = false;
-  current_epoch_us = now;
-  last_real_pps_us = now;
+  current_epoch_tick = now;
+  last_real_pps_tick = now;
   pps_valid = true;
   current_epoch_utc_second = unix_second;
   current_epoch_utc_valid = true;
