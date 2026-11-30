@@ -10,6 +10,7 @@
 extern "C" void GPT2_IRQHandler();
 
 static uint32_t epoch_ticks();
+static uint32_t epoch_ref_for_capture(uint32_t t_capture);
 static int32_t ocxo_ppb_from_step(uint64_t step_q32);
 static void ocxo_eeprom_remember(int32_t ppb, uint32_t span_s, uint32_t unix_s);
 static void ocxo_eeprom_save();
@@ -222,6 +223,26 @@ char ocxo_cal_state_char()
 }
 
 
+// The AOC2012 band, OCXO_RATE_MAX_PPB either side of nominal. A rate outside
+// it is a bad capture train or a corrupt record, never the oscillator.
+static bool ocxo_ppb_plausible(int32_t ppb)
+{
+  return ppb >= -OCXO_RATE_MAX_PPB && ppb <= OCXO_RATE_MAX_PPB;
+}
+
+
+// GNSS UTC as the unsigned Unix second the EEPROM record stores, or 0 when
+// there is no GNSS time or it does not fit.
+static uint32_t gnss_now_unix_s()
+{
+  if (gnss_utc.valid && gnss_utc.unix_second > 0 &&
+      gnss_utc.unix_second <= 0xFFFFFFFFLL) {
+    return (uint32_t)gnss_utc.unix_second;
+  }
+  return 0;
+}
+
+
 static void ocxo_eeprom_remember(int32_t ppb, uint32_t span_s, uint32_t unix_s)
 {
   ocxo_eeprom_saved_ppb = ppb;
@@ -233,8 +254,7 @@ static void ocxo_eeprom_remember(int32_t ppb, uint32_t span_s, uint32_t unix_s)
 
 static void ocxo_eeprom_save()
 {
-  if (ocxo_eeprom_saved_ppb > OCXO_RATE_MAX_PPB ||
-      ocxo_eeprom_saved_ppb < -OCXO_RATE_MAX_PPB) {
+  if (!ocxo_ppb_plausible(ocxo_eeprom_saved_ppb)) {
     return;
   }
   OcxoEepromRec rec;
@@ -253,7 +273,7 @@ void ocxo_eeprom_load()
   OcxoEepromRec rec;
   EEPROM.get(0, rec);
   if (rec.magic == OCXO_EEPROM_MAGIC) {
-    if (rec.ppb > OCXO_RATE_MAX_PPB || rec.ppb < -OCXO_RATE_MAX_PPB) {
+    if (!ocxo_ppb_plausible(rec.ppb)) {
       return;
     }
     ocxo_apply_rate(ocxo_step_from_ppb(rec.ppb), OCXO_CAL_STORED);
@@ -269,7 +289,7 @@ void ocxo_eeprom_load()
   if (old.magic != OCXO_EEPROM_MAGIC_V1) {
     return;
   }
-  if (old.ppb > OCXO_RATE_MAX_PPB || old.ppb < -OCXO_RATE_MAX_PPB) {
+  if (!ocxo_ppb_plausible(old.ppb)) {
     return;
   }
   // No span and no date. Apply the ppb so boot is not nominal, and let the
@@ -327,11 +347,7 @@ static bool ocxo_new_span_wins(uint32_t new_span_s)
   if (new_span_s >= ocxo_eeprom_span_s) {
     return true;
   }
-  uint32_t now_unix_s = 0;
-  if (gnss_utc.valid && gnss_utc.unix_second > 0 &&
-      gnss_utc.unix_second <= 0xFFFFFFFFLL) {
-    now_unix_s = (uint32_t)gnss_utc.unix_second;
-  }
+  const uint32_t now_unix_s = gnss_now_unix_s();
   // No current GNSS time: do not invent an age. A shorter ring stays put.
   // A stored record with unix 0 is undated; ocxo_aging_cppb treats that as
   // the 20-year worst case, so a tighter new ring can replace it.
@@ -530,7 +546,7 @@ static bool ocxo_cal_try_update()
   // A wild estimate means the capture train is wrong, not the oscillator.
   // Keeping the previous rate is always safer than trusting it.
   const int32_t ppb = ocxo_ppb_from_step(step_q32);
-  if (ppb > OCXO_RATE_MAX_PPB || ppb < -OCXO_RATE_MAX_PPB) {
+  if (!ocxo_ppb_plausible(ppb)) {
     return false;
   }
   if (!ocxo_new_span_wins(ocxo_cal_span_s)) {
@@ -538,13 +554,13 @@ static bool ocxo_cal_try_update()
   }
 
   ocxo_apply_rate(step_q32, OCXO_CAL_MEASURED);
-  ocxo_eeprom_saved_ppb = ppb;
-  ocxo_eeprom_span_s = ocxo_cal_span_s;
-  if (gnss_utc.valid && gnss_utc.unix_second > 0 &&
-      gnss_utc.unix_second <= 0xFFFFFFFFLL) {
-    ocxo_eeprom_unix_s = (uint32_t)gnss_utc.unix_second;
-  }
-  ocxo_eeprom_have_saved = true;
+  // Without GNSS time now the record keeps its previous date rather than
+  // going undated (0), which ocxo_aging_cppb would read as 20 years old.
+  const uint32_t now_unix_s = gnss_now_unix_s();
+  ocxo_eeprom_remember(
+    ppb,
+    ocxo_cal_span_s,
+    now_unix_s != 0 ? now_unix_s : ocxo_eeprom_unix_s);
   ocxo_eeprom_dirty = true;
   return true;
 }
@@ -709,13 +725,11 @@ bool utc_timestamp_for_counter(
     return false;
   }
 
+  // A capture from the immediately previous epoch moves the counter
+  // reference and the UTC label back together.
+  const uint32_t ref = epoch_ref_for_capture(counter_tick);
   int64_t second = current_epoch_utc_second;
-  uint32_t ref = current_epoch_tick;
-
-  // If a capture belongs to the immediately previous epoch, move both the
-  // counter reference and UTC label back together.
-  if ((int32_t)(counter_tick - ref) < 0) {
-    ref -= epoch_ticks();
+  if (ref != current_epoch_tick) {
     second--;
   }
 
@@ -940,8 +954,7 @@ static uint32_t epoch_ref_for_capture(uint32_t t_capture)
 {
   uint32_t ref = current_epoch_tick;
 
-  // If the captured flag timestamp is before the current epoch edge,
-  // then the flag actually belongs to the previous epoch.
+  // A capture before the current epoch edge belongs to the previous epoch.
   //
   // This can happen when both PPS and receive flag are pending, and the
   // main loop processes PPS first.

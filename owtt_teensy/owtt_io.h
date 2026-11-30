@@ -9,7 +9,6 @@ bool frame_as_cstring( const uint8_t *frame, size_t n, char *out, size_t out_sz)
 void modem_send_bytes(const uint8_t *data, size_t n);
 void modem_send_command_no_terminator(const char *cmd);
 void modem_set_address(const char id3[4]);
-bool is_digit_char(char c);
 bool starts_with(const char *s, const char *prefix);
 void trim_spaces(char *s);
 bool parse_two_digit_len(const char *p, size_t *out_len);

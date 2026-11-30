@@ -414,7 +414,7 @@ static bool parse_period_pps_strict(const char *p, uint32_t *out_period_pps)
   uint32_t value = 0;
   bool saw_digit = false;
 
-  while (is_digit_char(*p)) {
+  while (isdigit((unsigned char)*p)) {
     saw_digit = true;
     value = value * 10 + (uint32_t)(*p - '0');
     p++;

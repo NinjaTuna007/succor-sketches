@@ -90,20 +90,6 @@ static EpdSeverity severity_of(const OwttEpdStatus &s)
   return EPD_SEV_OK;
 }
 
-static bool status_equal(const OwttEpdStatus &a, const OwttEpdStatus &b)
-{
-  // Omit utc_second: it advances every epoch and must not dirty the panel.
-  return a.mode_char == b.mode_char &&
-         strcmp(a.own_id, b.own_id) == 0 &&
-         a.timing_char == b.timing_char &&
-         a.holdover_age_s == b.holdover_age_s &&
-         a.gnss_fresh == b.gnss_fresh &&
-         a.gps_valid == b.gps_valid &&
-         a.telem_valid == b.telem_valid &&
-         a.cfg_pending == b.cfg_pending &&
-         strcmp(a.cfg_line, b.cfg_line) == 0;
-}
-
 // Mode/id/config/timing/GNSS-or-host-payload health are operator-visible —
 // don't sit on the 180s lifetime gate.
 static bool priority_fields_changed(
@@ -118,6 +104,14 @@ static bool priority_fields_changed(
          painted.telem_valid != pending.telem_valid ||
          painted.cfg_pending != pending.cfg_pending ||
          strcmp(painted.cfg_line, pending.cfg_line) != 0;
+}
+
+static bool status_equal(const OwttEpdStatus &a, const OwttEpdStatus &b)
+{
+  // The priority fields plus the holdover age, which changes the panel but is
+  // not urgent enough to skip the lifetime gate.
+  return !priority_fields_changed(a, b) &&
+         a.holdover_age_s == b.holdover_age_s;
 }
 
 static void render_status(const OwttEpdStatus &s)

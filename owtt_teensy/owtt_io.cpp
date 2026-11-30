@@ -89,12 +89,6 @@ void modem_set_address(const char id3[4])
 // ===================== SMALL HELPERS ===================
 // =======================================================
 
-bool is_digit_char(char c)
-{
-  return c >= '0' && c <= '9';
-}
-
-
 bool starts_with(const char *s, const char *prefix)
 {
   return strncmp(s, prefix, strlen(prefix)) == 0;
@@ -122,7 +116,7 @@ void trim_spaces(char *s)
 
 bool parse_two_digit_len(const char *p, size_t *out_len)
 {
-  if (!is_digit_char(p[0]) || !is_digit_char(p[1])) {
+  if (!isdigit((unsigned char)p[0]) || !isdigit((unsigned char)p[1])) {
     return false;
   }
 
@@ -134,7 +128,9 @@ bool parse_two_digit_len(const char *p, size_t *out_len)
 
 bool valid_3_digit_id(const char *p)
 {
-  return is_digit_char(p[0]) && is_digit_char(p[1]) && is_digit_char(p[2]);
+  return isdigit((unsigned char)p[0]) &&
+         isdigit((unsigned char)p[1]) &&
+         isdigit((unsigned char)p[2]);
 }
 
 

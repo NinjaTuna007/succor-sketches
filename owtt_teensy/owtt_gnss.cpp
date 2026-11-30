@@ -23,6 +23,16 @@ static void gnss_set_local_baud(uint32_t baud);
 static bool gnss_have_recent_good_frame(uint32_t now_ms);
 static void maybe_follow_gnss_usb_baud();
 
+// X20P UART baud range the board will switch to, whether asked by
+// $ZGNSSBAUD= or by the line coding a host sets on the GNSS USB port.
+static constexpr uint32_t GNSS_BAUD_MIN = 1200UL;
+static constexpr uint32_t GNSS_BAUD_MAX = 3000000UL;
+
+static bool gnss_baud_in_range(uint32_t baud)
+{
+  return baud >= GNSS_BAUD_MIN && baud <= GNSS_BAUD_MAX;
+}
+
 
 // Extra HardwareSerial (Serial2) buffering for the X20P bridge.
 // Default Teensy RX is tiny (~64 B). When USB TX backpressures, service_gnss_bridge()
@@ -473,19 +483,12 @@ bool handle_gnss_debug_command(const char *line)
     const unsigned long requested = strtoul(value_text, &end, 10);
 
     if (value_text[0] == '\0' || end == NULL || *end != '\0' ||
-        requested < 1200UL || requested > 3000000UL) {
+        !gnss_baud_in_range(requested)) {
       host_send_line("#GNSS,BAUD,ERROR");
       return true;
     }
 
-  GNSS_SERIAL.flush();
-  GNSS_SERIAL.end();
-  GNSS_SERIAL.begin((uint32_t)requested, SERIAL_8N1);
-  gnss_uart_apply_extra_buffers();
-  gnss_uart_baud = (uint32_t)requested;
-    owtt_ubx_reset();
-    gnss_last_good_frame_ms = 0;
-    gnss_link_epoch_ms = millis();
+    gnss_set_local_baud((uint32_t)requested);
 
     // Re-send the RAM-only TIMEUTC output configuration at the newly selected
     // baud. This does not change the X20P's own stored UART baud.
@@ -765,21 +768,12 @@ static void maybe_follow_gnss_usb_baud()
 
   const uint32_t requested_baud = GNSS_USB_SERIAL.baud();
 
-  if (requested_baud < 1200UL ||
-      requested_baud > 3000000UL ||
+  if (!gnss_baud_in_range(requested_baud) ||
       requested_baud == gnss_uart_baud) {
     return;
   }
 
-  GNSS_SERIAL.flush();
-  GNSS_SERIAL.end();
-  GNSS_SERIAL.begin(requested_baud, SERIAL_8N1);
-  gnss_uart_apply_extra_buffers();
-
-  gnss_uart_baud = requested_baud;
-  owtt_ubx_reset();
-  gnss_last_good_frame_ms = 0;
-  gnss_link_epoch_ms = millis();
+  gnss_set_local_baud(requested_baud);
 }
 
 
