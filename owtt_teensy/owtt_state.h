@@ -7,35 +7,19 @@
 
 extern BridgeConfig cfg;
 
-extern size_t latest_gps_len;
 
+// A $G / $K payload is stored and not yet expired (owtt_tx). The e-ink status
+// reads them too.
 extern bool latest_gps_valid;
-
-
-// Payload lifetime in timing epochs. A value of 0 means the last valid GPS or
-// telemetry payload remains valid indefinitely. Default is 1 epoch (~1 s with
-// PPS) so a dead host / silent $G stream cannot keep a stale position on the
-// air. Override at runtime with $ZPAYLOADTTL=<epochs> (ROS leader sets this).
-extern uint32_t payload_valid_epochs;
-
-
-extern uint32_t latest_gps_epoch_count;
-
-extern size_t latest_telem_len;
-
 extern bool latest_telem_valid;
-
-extern uint32_t latest_telem_epoch_count;
-
-
-extern TxWarningReason tx_last_warning;
 
 
 // Ranging (sound velocity, fixed delays, calibration) is done on the ROS/host
 // side from the #I one-way travel time plus the #OWTT context columns.
 
-// Automatic TX due flag.
-// Set by PPS timing logic, executed later after host commands are serviced.
+// The scheduled broadcast is due. Set by radio_on_epoch (owtt_tx), sent by
+// execute_auto_tx_if_due after host commands; cleared by $Y in owtt_mode and
+// by bench_epoch_stop.
 extern bool tx_auto_due;
 
 

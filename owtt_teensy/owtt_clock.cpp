@@ -4,8 +4,7 @@
 #include "owtt_io.h"
 #include "owtt_clock.h"
 #include "owtt_gnss.h"
-#include "owtt_radio.h"
-#include "owtt_epd.h"
+#include "owtt_tx.h"
 
 extern "C" void GPT2_IRQHandler();
 
@@ -70,8 +69,7 @@ static volatile uint32_t cmp_stamp = 0;
 
 // Used for OCXO holdover.
 // Compare interrupt fires once per measured second.
-// The transmitter period is handled separately by counting epochs:
-//   next_tx_epoch_count = epoch_count + cfg.period_pps
+// The transmitter period is counted in epochs by radio_on_epoch (owtt_tx).
 //
 // Tick position of the next virtual epoch, Q32.32. The fractional part is what
 // lets the holdover train run at the measured rate: a true second is around
@@ -907,26 +905,6 @@ static void handle_epoch_event(uint32_t t_epoch, bool real_pps)
     pps_cal_on_real_pps(t_epoch);
   }
 
-  if (payload_valid_epochs != 0 &&
-      latest_gps_valid &&
-      (uint32_t)(epoch_count - latest_gps_epoch_count) > payload_valid_epochs) {
-    latest_gps_valid = false;
-    latest_gps_len = 0;
-    tx_last_warning = TX_WARN_NONE;
-    // Host $G/$K went stale — paint red "HOST SILENT" without waiting the e-ink gate.
-    owtt_epd_request_immediate();
-  }
-
-  if (payload_valid_epochs != 0 &&
-      latest_telem_valid &&
-      (uint32_t)(epoch_count - latest_telem_epoch_count) > payload_valid_epochs) {
-    latest_telem_valid = false;
-    latest_telem_len = 0;
-    tx_last_warning = TX_WARN_NONE;
-    // Host $G/$K went stale — paint red "HOST SILENT" without waiting the e-ink gate.
-    owtt_epd_request_immediate();
-  }
-
   if (real_pps) {
     last_real_pps_tick = t_epoch;
     timing_mode = TIMING_PPS_LOCKED;
@@ -935,18 +913,7 @@ static void handle_epoch_event(uint32_t t_epoch, bool real_pps)
     gpt2_disable_compare_irq();
   }
 
-  if (cfg.mode == MODE_TRANSMITTER && cfg.tx_scheduled) {
-    if ((int32_t)(epoch_count - cfg.next_tx_epoch_count) >= 0) {
-      tx_auto_due = true;
-
-      if (is_first_transmitter()) {
-        cfg.next_tx_epoch_count = epoch_count + cfg.period_pps;
-        cfg.tx_scheduled = true;
-      } else {
-        cfg.tx_scheduled = false;
-      }
-    }
-  }
+  radio_on_epoch(epoch_count);
 }
 
 

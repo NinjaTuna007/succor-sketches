@@ -3,13 +3,17 @@
 // OWTT front-end for the sticks. The LoLo tube moves to it at its next reflash.
 // Read README.md in this folder first. It says which file owns what,
 // and why loop() runs in the order below.
-// The command and timing writeup is the comment at the top of owtt_radio.cpp.
+// The command and timing writeup is at the end of README.md.
 //
 // This file is only setup() and loop().
 //   owtt_io      writes to the host USB port and the modem UART
 //   owtt_clock   10 MHz OCXO, PPS, holdover, die temperature
 //   owtt_gnss    X20P bridge and the UTC label on each epoch
-//   owtt_radio   $Y $G $K $Z, the scheduled $B, and receiver #I
+//   owtt_host    each host record to its command, else to the modem
+//   owtt_mode    $Y, and the change pending until the modem's #A
+//   owtt_tx      stored $G / $K and the scheduled $B
+//   owtt_rx      modem frames to the host, #A to a pending $Y, #B to the
+//                round-robin, and receiver #I / #OWTT
 //   owtt_epd     the tricolor status panel
 //   owtt_frame   how a $B/$K/#B record is cut out of the byte stream
 //   owtt_ubx     UBX framing and checksum
@@ -18,7 +22,10 @@
 #include "owtt_io.h"
 #include "owtt_clock.h"
 #include "owtt_gnss.h"
-#include "owtt_radio.h"
+#include "owtt_mode.h"
+#include "owtt_tx.h"
+#include "owtt_rx.h"
+#include "owtt_host.h"
 #include "owtt_epd.h"
 
 

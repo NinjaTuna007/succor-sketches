@@ -9,21 +9,9 @@ BridgeConfig cfg = {
   0 // next_tx_epoch_count
 };
 
-size_t latest_gps_len = 0;
 
 bool latest_gps_valid = false;
-
-uint32_t payload_valid_epochs = 1;
-
-uint32_t latest_gps_epoch_count = 0;
-
-size_t latest_telem_len = 0;
-
 bool latest_telem_valid = false;
-
-uint32_t latest_telem_epoch_count = 0;
-
-TxWarningReason tx_last_warning = TX_WARN_NONE;
 
 bool tx_auto_due = false;
 

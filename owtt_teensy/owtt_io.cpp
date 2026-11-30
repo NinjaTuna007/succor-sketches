@@ -4,7 +4,6 @@
 #include "owtt_io.h"
 #include "owtt_clock.h"
 #include "owtt_gnss.h"
-#include "owtt_radio.h"
 
 
 void host_send_frame(const uint8_t *data, size_t n)

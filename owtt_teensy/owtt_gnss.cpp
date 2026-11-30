@@ -4,7 +4,6 @@
 #include "owtt_io.h"
 #include "owtt_clock.h"
 #include "owtt_gnss.h"
-#include "owtt_radio.h"
 
 static uint16_t read_u16_le(const uint8_t *p);
 static uint32_t read_u32_le(const uint8_t *p);
