@@ -47,6 +47,10 @@ static TxWarningReason tx_last_warning = TX_WARN_NONE;
 // Experiment transmission metadata and output policy.
 static uint16_t tx_sequence = 0;
 
+// UTC second the first leader last keyed on, so one second is keyed once.
+static int64_t leader_keyed_utc_second = 0;
+static bool leader_keyed_valid = false;
+
 static bool tx_warning_enabled = false;
 
 
@@ -62,9 +66,10 @@ void schedule_first_transmitter_after_config()
     return;
   }
 
-  // First leader starts at the next PPS, then repeats every period_pps.
-  cfg.next_tx_epoch_count = epoch_count + 1;
+  // radio_on_epoch keys the first leader on the UTC seconds where
+  // second % period_pps == 0; a new $Y forgets the last keyed second.
   cfg.tx_scheduled = true;
+  leader_keyed_valid = false;
 }
 
 
@@ -434,19 +439,40 @@ void radio_on_epoch(uint32_t epoch)
     owtt_epd_request_immediate();
   }
 
-  if (cfg.mode == MODE_TRANSMITTER && cfg.tx_scheduled) {
-    if ((int32_t)(epoch - cfg.next_tx_epoch_count) >= 0) {
-      tx_auto_due = true;
+  if (cfg.mode != MODE_TRANSMITTER || !cfg.tx_scheduled) {
+    return;
+  }
 
-      // The first leader repeats every period; a follower waits to hear its
-      // predecessor again (maybe_schedule_round_robin_tx_from_modem_frame).
-      if (is_first_transmitter()) {
-        cfg.next_tx_epoch_count = epoch + cfg.period_pps;
-        cfg.tx_scheduled = true;
-      } else {
-        cfg.tx_scheduled = false;
+  if (is_first_transmitter()) {
+    // The first leader keys only on UTC seconds that are a multiple of
+    // period_pps, so every host can tell from the clock alone when the
+    // leader's modem is busy (it is deaf for about 0.5 s after each
+    // broadcast). Without UTC it does not broadcast at all: an unstamped $B
+    // is useless, so it only warns, once a period as the old count did. A
+    // slot skipped because a stall advanced
+    // several epochs at once is dropped, not sent late: a late key would
+    // land outside the window the hosts keep clear. The same UTC second can
+    // come round twice (a holdover-to-PPS relock re-runs the epoch, a
+    // REBIND can step back), so a second is keyed at most once.
+    const bool already_keyed =
+      leader_keyed_valid &&
+      current_epoch_utc_second == leader_keyed_utc_second;
+    if (!current_epoch_utc_valid) {
+      if (epoch % cfg.period_pps == 0) {
+        maybe_emit_tx_warning(TX_WARN_NO_UTC);
       }
+    } else if (current_epoch_utc_second % (int64_t)cfg.period_pps == 0 &&
+               !already_keyed) {
+      tx_auto_due = true;
+      leader_keyed_utc_second = current_epoch_utc_second;
+      leader_keyed_valid = true;
     }
+  } else if ((int32_t)(epoch - cfg.next_tx_epoch_count) >= 0) {
+    // A round-robin follower counts: period_pps epochs after the epoch in
+    // which it heard its predecessor's #B, then waits to hear it again
+    // (maybe_schedule_round_robin_tx_from_modem_frame).
+    tx_auto_due = true;
+    cfg.tx_scheduled = false;
   }
 }
 

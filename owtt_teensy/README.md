@@ -135,7 +135,9 @@ $Y101R
 $Y042T0001s
    Set modem address to 042, then enter TRANSMITTER mode.
    listen_id = 000 means first leader.
-   Broadcast latest stored GPS every 1 PPS/holdover epoch.
+   Broadcast latest stored GPS every second (period 1). With a longer
+   period the slots are the UTC seconds that are a multiple of it (see
+   "Automatic transmitter broadcast").
 
 $Y042T0074s
    Set modem address to 042, then enter TRANSMITTER mode.
@@ -187,6 +189,17 @@ $Bnn<envelope><payload>       (telemetry / DCCL, when telemetry is set)
    Sent to modem on scheduled PPS/holdover epoch.
    nn is the byte length of the broadcast payload (the bytes after nn).
 ```
+
+The first leader (`listen_id` 000) broadcasts on the epochs whose UTC second
+is a multiple of the period: `utc_unix_s % period == 0`. Every host can then
+tell from its own clock when the leader keys the modem, and keep its own
+commands out of the half second after each broadcast, when the leader's modem
+is deaf. The board does not broadcast until UTC is bound to the PPS
+(`#TXWARN,NO_UTC` with `$ZTXWARN=1`). UTC stays bound through holdover. A
+slot missed because the loop stalled past it is dropped, not sent late, and
+each UTC second is keyed at most once. A round-robin follower broadcasts
+`period` epochs after the epoch in which it heard its predecessor's `#B`, so
+its phase depends on when that `#B` was decoded.
 
 ### Receiver telemetry handling
 
