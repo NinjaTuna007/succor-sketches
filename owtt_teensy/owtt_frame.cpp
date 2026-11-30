@@ -72,6 +72,7 @@ static int fa_modem_rx_header(
 static void fa_drop_overflow(FrameAssembler &a)
 {
   a.len = 0;
+  a.overflows++;
 }
 
 static bool fa_copy_out(

@@ -102,6 +102,9 @@ static constexpr uint32_t GPT2_PRESCALER_VALUE = 0;
 
 static constexpr size_t LINE_MAX = OWTT_LINE_MAX;
 static constexpr size_t GPS_MAX  = 64;
+// Fewest application bytes a stored $G / $K may hold. The scheduled broadcast
+// has always refused fewer than 2, so storing less would never go on air.
+static constexpr size_t PAYLOAD_MIN = 2;
 
 // GNSS UTC association limits. The UBX frame-length cap lives in owtt_ubx.cpp.
 // PPS↔UTC bind sanity cap on message-after-PPS age. The bind formula itself

@@ -91,6 +91,11 @@ void loop()
       handle_host_frame(frame, n);
     }
   }
+  // The host must hear that a record it sent is gone: one line per pass.
+  if (host_fa.overflows != 0) {
+    host_fa.overflows = 0;
+    host_send_line("#E,FRAME,OVERFLOW,HOST");
+  }
 
   // Modem frames are forwarded first (raw bytes + CRLF); receiver then adds
   // #I<tof_us> and, when available, #J<UTC,delta_t>.
@@ -103,6 +108,10 @@ void loop()
     while (fa_pop_modem(modem_fa, frame, sizeof(frame), &n)) {
       handle_modem_frame(frame, n);
     }
+  }
+  if (modem_fa.overflows != 0) {
+    modem_fa.overflows = 0;
+    host_send_line("#E,FRAME,OVERFLOW,MODEM");
   }
 
   // Service the higher-bandwidth GNSS path again after line processing.

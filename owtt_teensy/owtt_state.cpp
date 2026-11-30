@@ -43,9 +43,9 @@ uint32_t gnss_last_good_frame_ms = 0;
 
 uint32_t gnss_link_epoch_ms = 0;
 
-FrameAssembler host_fa  = {{0}, 0};
+FrameAssembler host_fa  = {{0}, 0, 0};
 
-FrameAssembler modem_fa = {{0}, 0};
+FrameAssembler modem_fa = {{0}, 0, 0};
 
 TimingMode timing_mode = TIMING_WAIT_PPS;
 

@@ -20,6 +20,9 @@ static constexpr size_t OWTT_LINE_MAX = 256;
 struct FrameAssembler {
   uint8_t buf[OWTT_LINE_MAX];
   size_t len;
+  // Records dropped because one grew past OWTT_LINE_MAX without an end, and
+  // not yet reported. loop() prints #E,FRAME,OVERFLOW and clears it.
+  uint32_t overflows;
 };
 
 void fa_push(FrameAssembler &a, uint8_t b);

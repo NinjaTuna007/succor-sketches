@@ -32,8 +32,11 @@
 //   - Host commands normally pass directly to the modem.
 //   - Modem responses/messages are always forwarded to the host first.
 //   - Special Teensy config commands start with $Y and are not forwarded.
-//   - Special GPS update commands start with $G and are only intercepted in
-//     transmitter mode.
+//   - $G and $K are board commands in every mode and never reach the modem.
+//     Outside transmitter mode they are refused with #E,G,NOT_T / #E,K,NOT_T.
+//   - A record that grows past 256 bytes without an end is dropped and
+//     reported as #E,FRAME,OVERFLOW,<HOST|MODEM>. A host text line holding a
+//     NUL is dropped and reported as #E,FRAME,NUL,HOST.
 //
 // Runtime config command:
 //   $Y<own_id><mode><args>
@@ -70,6 +73,8 @@
 //   $G<lat>,<lon>
 //      Updates internal latest GPS variable only.
 //      Not forwarded directly to modem.
+//      Refused with #E,G,NOT_T (not a transmitter), #E,G,BAD_COORDS (not
+//      <lat>,<lon>) or #E,G,BAD_LEN (over 64 bytes).
 //
 // Telemetry update command, transmitter mode only:
 //   $K<nn><payload>
@@ -82,6 +87,8 @@
 //      "$K" are not digits.
 //      When telemetry is valid it takes precedence over GPS for the
 //      scheduled broadcast (see below).
+//      Refused with #E,K,NOT_T (not a transmitter), #E,K,TOO_SHORT (under 2
+//      bytes, which the broadcast never sends) or #E,K,TOO_LONG (over 64).
 //
 // Automatic transmitter broadcast:
 //   $Bnn<envelope><lat>,<lon>     (GPS frame, when no telemetry is set)
@@ -248,7 +255,7 @@ static void maybe_emit_tx_warning(TxWarningReason reason);
 static bool send_timestamped_broadcast( const uint8_t *application_payload, size_t app_len);
 static bool send_latest_gps_broadcast();
 static bool update_latest_telemetry_from_host(const char *line);
-static bool update_latest_telemetry_from_bytes(const uint8_t *user, size_t un);
+static void update_latest_telemetry_from_bytes(const uint8_t *user, size_t un);
 static bool send_latest_telemetry_broadcast();
 static bool extract_source_id_from_modem_line(const char *line, char *src_id);
 static bool parse_timestamp_envelope( const char *raw_payload, size_t raw_n, TimedPayloadInfo *out);
@@ -568,32 +575,40 @@ static bool handle_config_command(char *line)
 // ===================== GPS TX ==========================
 // =======================================================
 
+// #E,<G|K>,<reason>: a $G or $K the board did not store. The host must hear
+// it, or it keeps believing its payload is on air.
+static void host_send_payload_error(char command, const char *reason)
+{
+  char msg[32];
+  snprintf(msg, sizeof(msg), "#E,%c,%s", command, reason);
+  host_send_line(msg);
+}
+
+
+// True when the line was a $G, stored or refused; false for anything else.
 static bool update_latest_gps_from_host(const char *line)
 {
-  if (cfg.mode != MODE_TRANSMITTER) {
+  if (!starts_with(line, "$G")) {
     return false;
   }
 
-  if (!starts_with(line, "$G")) {
-    return false;
+  // $G is a board command in every mode, never modem traffic, and only a
+  // transmitter has a broadcast to put it in.
+  if (cfg.mode != MODE_TRANSMITTER) {
+    host_send_payload_error('G', "NOT_T");
+    return true;
   }
 
   const char *gps = line + 2;
 
   if (!looks_like_gps_coords(gps)) {
-#if ENABLE_USB_DEBUG
-    Serial.print("WARN: bad GPS update ignored: ");
-    Serial.println(line);   
-#endif
+    host_send_payload_error('G', "BAD_COORDS");
     return true;
   }
 
   size_t n = strlen(gps);
-  if (n < 2 || n > GPS_MAX) {
-#if ENABLE_USB_DEBUG
-    Serial.print("WARN: GPS length invalid: ");
-    Serial.println(n);
-#endif
+  if (n < PAYLOAD_MIN || n > GPS_MAX) {
+    host_send_payload_error('G', "BAD_LEN");
     return true;
   }
 
@@ -741,7 +756,7 @@ static bool send_latest_gps_broadcast()
 {
   if (cfg.mode != MODE_TRANSMITTER ||
       !latest_gps_valid ||
-      latest_gps_len < 2) {
+      latest_gps_len < PAYLOAD_MIN) {
     return false;
   }
 
@@ -750,52 +765,36 @@ static bool send_latest_gps_broadcast()
 }
 
 
+// Text $K<payload> (no length prefix): the payload is the rest of the line.
+// True when the line was a $K, stored or refused.
 static bool update_latest_telemetry_from_host(const char *line)
 {
-  if (cfg.mode != MODE_TRANSMITTER) {
-    return false;
-  }
-
   if (!starts_with(line, "$K")) {
     return false;
   }
-
-  // User payload follows the "$K" prefix. Stored and broadcast as-is.
-  const char *user = line + 2;
-
-  size_t un = strlen(user);
-  if (un < 1 || un > GPS_MAX) {
-#if ENABLE_USB_DEBUG
-    Serial.print("WARN: telemetry length invalid: ");
-    Serial.println(un);
-#endif
-    return true;
-  }
-
-  memcpy(latest_telem, user, un);
-  latest_telem[un] = '\0';
-  latest_telem_len = un;
-
-  latest_telem_epoch_count = epoch_count;
-  latest_telem_valid = true;
-  tx_last_warning = TX_WARN_NONE;
-
-#if ENABLE_USB_DEBUG
-  Serial.print("Telemetry updated: ");
-  Serial.println(latest_telem);
-#endif
-
+  update_latest_telemetry_from_bytes(
+    (const uint8_t *)line + 2,
+    strlen(line + 2));
   return true;
 }
 
 
-static bool update_latest_telemetry_from_bytes(const uint8_t *user, size_t un)
+// Store a $K payload, text or length-prefixed, as-is for the next broadcast,
+// or tell the host why not. $K is a board command in every mode: it never
+// goes to the modem.
+static void update_latest_telemetry_from_bytes(const uint8_t *user, size_t un)
 {
   if (cfg.mode != MODE_TRANSMITTER) {
-    return false;
+    host_send_payload_error('K', "NOT_T");
+    return;
   }
-  if (user == NULL || un < 1 || un > GPS_MAX) {
-    return true;
+  if (un < PAYLOAD_MIN) {
+    host_send_payload_error('K', "TOO_SHORT");
+    return;
+  }
+  if (un > GPS_MAX) {
+    host_send_payload_error('K', "TOO_LONG");
+    return;
   }
 
   memcpy(latest_telem, user, un);
@@ -805,7 +804,6 @@ static bool update_latest_telemetry_from_bytes(const uint8_t *user, size_t un)
   latest_telem_epoch_count = epoch_count;
   latest_telem_valid = true;
   tx_last_warning = TX_WARN_NONE;
-  return true;
 }
 
 
@@ -813,7 +811,7 @@ static bool send_latest_telemetry_broadcast()
 {
   if (cfg.mode != MODE_TRANSMITTER ||
       !latest_telem_valid ||
-      latest_telem_len < 2) {
+      latest_telem_len < PAYLOAD_MIN) {
     return false;
   }
 
@@ -1531,8 +1529,10 @@ void handle_host_frame(const uint8_t *frame, size_t n)
     return;
   }
 
+  // A text command cannot hold a NUL: the line would be cut short at it.
   char line[LINE_MAX];
   if (!frame_as_cstring(frame, n, line, sizeof(line))) {
+    host_send_line("#E,FRAME,NUL,HOST");
     return;
   }
   handle_host_line(line);
