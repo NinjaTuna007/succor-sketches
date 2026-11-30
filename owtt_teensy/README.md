@@ -51,7 +51,13 @@ Tools → USB Type → Dual Serial.
 | `Serial1` | Modem, 9600 |
 | `Serial2` | ZED-X20P UART |
 
-The board boots in wire mode: host bytes go to the modem, modem bytes go to the host, until a `$Y` says otherwise.
+The board boots in wire mode: host bytes go to the modem, modem bytes go to the host, until a `$Y` says otherwise. `$Y`, `$G` and `$K` are the board's own commands in every mode and never reach the modem.
+
+## Reading old bags
+
+The third column of `#OWTT` (`tx_us`) is the transmit time in absolute unix microseconds, like `rx_us` next to it. Firmware built before 2026-11-30 put the transmit time-of-minute there (`ss * 1e6 + fraction`), so in older bags that column is not comparable with `rx_us`. `tof_us` was absolute in both, and is what ranging uses.
+
+Older firmware also printed a bare `#INA` where this one prints `#E,I,NO_CAPTURE`, `#E,I,NO_UTC` or `#E,I,BAD_TX_STAMP`, and `#E,I,NOT_R` on every frame a transmitter heard.
 
 ## Build and flash
 

@@ -749,8 +749,9 @@ void maybe_recover_gnss_link()
     next_baud = GNSS_TARGET_BAUD;
   }
 
+  // gnss_last_rx_ms is left alone: #GNSS reports the age of the last byte
+  // actually received, not of the relink.
   gnss_set_local_baud(next_baud);
-  gnss_last_rx_ms = now_ms;
   gnss_timeutc_config_sent = false;
   gnss_timeutc_config_due_ms = now_ms + 500UL;
 

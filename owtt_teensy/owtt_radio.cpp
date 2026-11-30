@@ -49,8 +49,8 @@
 //   $Y101R
 //      Set modem address to 101, then enter RECEIVER mode.
 //      Modem messages are forwarded to host first.
-//      If a received modem message contains GPS coordinates, Teensy sends:
-//          #I<delta_us>
+//      After a timestamped #B/#U, Teensy sends:
+//          #I<tof_us>
 //      after the raw modem message.
 //
 //   $Y042T0001s
@@ -122,9 +122,16 @@
 //        #I<tof_us>
 //   4. Full CSV context row for bags / post-analysis:
 //        #OWTT,<seq>,<src>,<tx_us>,<rx_us>,<tof_us>,<delta_us>,...
+//      tx_us and rx_us are both absolute unix microseconds.
 //   Independently, one #TEMPMON line every few seconds from loop() (see below).
-//   If UTC is missing or TOF is implausible, emit #INA / #E,I,... instead of
-//   #I/#OWTT (see emit path after extract_timed_payload_from_modem_frame).
+//   Instead of #I/#OWTT, a receiver says why it has no time:
+//        #E,I,NO_CAPTURE      no receive-flag stamp waiting for this frame
+//        #E,I,NO_UTC          the receive epoch has no UTC label yet
+//        #E,I,BAD_TX_STAMP    guard only: the envelope parser already turns a
+//                             bad ss into PARSE, and the fraction is always 0
+//        #E,I,TOF_IMPLAUSIBLE,<tof_us>
+//        #E,I,PARSE           no timestamp envelope in the frame
+//   A transmitter or wire-mode board prints none of these.
 //
 // GNSS diagnostics from the first USB/host port:
 //   $ZGNSS?
@@ -229,7 +236,7 @@
 // non-zero (transmitter free-running); locked transmitters omit the field.
 //
 // Notes:
-//   - #I<delta_us> is the one-way travel time from the envelope TX stamp to
+//   - #I<tof_us> is the one-way travel time from the envelope TX stamp to
 //     the local RX capture (absolute, can exceed 1e6 us).
 //   - Ranging (sound velocity, offsets, calibration) is a ROS/host concern.
 //   - For reactive round-robin, follower delay must be large enough for:
@@ -1092,8 +1099,8 @@ static void maybe_emit_receiver_delta_after_modem_frame(
     return;
   }
 
+  // A transmitter hears its predecessor's #B every round: nothing to time.
   if (cfg.mode != MODE_RECEIVER) {
-    host_send_line("#E,I,NOT_R");
     return;
   }
 
@@ -1120,7 +1127,10 @@ static void maybe_emit_receiver_delta_after_modem_frame(
         &rx_gnss_age_ms,
         &rx_timing_mode,
         &decode_delay_ms)) {
-    host_send_line("#INA");
+    // No receive-flag stamp waiting for this frame: the flag fired before
+    // this board switched to receiver, PPS was not valid yet, or the stamp
+    // went to an earlier frame.
+    host_send_line("#E,I,NO_CAPTURE");
     return;
   }
 
@@ -1137,8 +1147,9 @@ static void maybe_emit_receiver_delta_after_modem_frame(
     host_send_line(utc_info);
   }
 
+  // The receive epoch has no UTC label yet, so there is no absolute time.
   if (!rx_utc_valid) {
-    host_send_line("#INA");
+    host_send_line("#E,I,NO_UTC");
     return;
   }
 
@@ -1151,7 +1162,10 @@ static void maybe_emit_receiver_delta_after_modem_frame(
         payload_info.tx_fraction_us,
         rx_time_us,
         &tx_time_us)) {
-    host_send_line("#INA");
+    // Guard only: parse_timestamp_envelope already refuses ss > 59 (that frame
+    // is #E,I,PARSE) and the envelope carries no fraction, so this cannot
+    // fire with today's transmitters.
+    host_send_line("#E,I,BAD_TX_STAMP");
     return;
   }
 
@@ -1182,10 +1196,6 @@ static void maybe_emit_receiver_delta_after_modem_frame(
     lon, sizeof(lon)
   );
 
-  const int64_t tx_ss_time_us =
-    (int64_t)payload_info.tx_ss * 1000000LL +
-    (int64_t)payload_info.tx_fraction_us;
-
   char die[16];
   format_die_c(die, sizeof(die));
 
@@ -1196,7 +1206,7 @@ static void maybe_emit_receiver_delta_after_modem_frame(
     "#OWTT,%u,%s,%lld,%lld,%lld,%ld,%c,%lu,%lu,%c,%lu,%lu,%s,%s,%ld,%c,%s",
     (unsigned int)payload_info.sequence,
     payload_info.source_id,
-    (long long)tx_ss_time_us,
+    (long long)tx_time_us,
     (long long)rx_time_us,
     (long long)tof_us,
     (long)delta_us,
