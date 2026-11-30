@@ -17,7 +17,7 @@ Start here, then `owtt_teensy.ino`. The command and timing writeup is [Protocol 
 
 The order matters. Timing is latched before serial work so a slow host write cannot move the capture stamp. The stamp itself is taken in the GPT2 interrupt; the loop only reads it.
 
-The GPT2 input-capture unit latches the counter on the PPS edge (pin 40) and the modem receive flag (pin 15). Set `OWTT_GPIO_CAPTURE` to 1 in `owtt_config.h` to read the counter from GPIO edge interrupts on the same pins instead, which adds interrupt latency to both stamps. The board prints `#CAPTURE,GPT2` or `#CAPTURE,GPIO` at boot.
+The GPT2 input-capture unit latches the counter on the PPS edge (pin 40) and the modem receive flag (pin 15). The board prints `#CAPTURE,GPT2` at boot.
 
 1. `service_gnss_bridge` copies the X20P UART to the second USB port and feeds the UBX parser. The parser does not remove or change any byte.
 2. `process_timing_events` applies a PPS edge, a holdover tick, or a modem receive-flag capture.
@@ -55,6 +55,16 @@ Tools → USB Type → Dual Serial.
 | `Serial2` | ZED-X20P UART |
 
 The board boots in wire mode: host bytes go to the modem, modem bytes go to the host, until a `$Y` says otherwise. `$Y`, `$G` and `$K` are the board's own commands in every mode and never reach the modem.
+
+## Bench build
+
+`owtt_config.h` has two switches for bench tests. Both are 0 in the build that goes on the sticks and LoLo.
+
+- `OWTT_BENCH_LOAD 1` compiles in the load generator (`owtt_load.cpp`). It adds the commands below. Every one of them is off until asked.
+  - `$ZLOAD=<LOOP|ISR|NEST>,<min_ms>,<max_ms>,<busy_us>[-<busy_max_us>][,<prio>]` runs periodic busy work. `$ZLOAD=OFF` stops it. `$ZLOAD?` reports it as `#LOAD,...`.
+  - `$ZGPIOPRIO=<n>` / `$ZGPIOPRIO?` set or report the GPIO interrupt priority (`#GPIOPRIO,<n>`). It matters only with `OWTT_BENCH_GPIO_CAPTURE 1` and `$ZLOAD=NEST`; otherwise it changes nothing.
+  - `$ZTICKHZ=<hz>` / `$ZTICKHZ?` floor the PPS and receive-flag stamps to a coarser tick (`#TICKHZ,<hz>`).
+- `OWTT_BENCH_GPIO_CAPTURE 1` needs `OWTT_BENCH_LOAD 1`. It reads the counter from GPIO edge interrupts on the same pins instead of GPT2 capture, which adds interrupt latency to both stamps. It also reports every PPS interval as `#PPSDT,<ticks>`. The board then prints `#CAPTURE,GPIO,PPSDT` at boot. One pad cannot feed both GPT2 capture and a GPIO interrupt, so a board runs one or the other.
 
 ## Reading old bags
 

@@ -5,6 +5,9 @@
 #include "owtt_clock.h"
 #include "owtt_gnss.h"
 #include "owtt_tx.h"
+#if OWTT_BENCH_LOAD
+#include "owtt_load.h"
+#endif
 
 extern "C" void GPT2_IRQHandler();
 
@@ -29,7 +32,7 @@ static void handle_epoch_event(uint32_t t_epoch, bool real_pps);
 static uint32_t epoch_ref_for_capture(uint32_t t_capture);
 static void handle_rxs_event(uint32_t t_rxs);
 static void maybe_enter_holdover();
-#if OWTT_GPIO_CAPTURE
+#if OWTT_BENCH_GPIO_CAPTURE
 static void rxs_gpio_isr();
 static void pps_gpio_isr();
 #endif
@@ -762,7 +765,7 @@ void gpt2_extclk_capture_init()
   IOMUXC_SW_MUX_CTL_PAD_GPIO_AD_B1_02 = 8;
   IOMUXC_GPT2_IPP_IND_CLKIN_SELECT_INPUT = 1;
 
-#if OWTT_GPIO_CAPTURE
+#if OWTT_BENCH_GPIO_CAPTURE
   // Pins 15 and 40 stay GPIO (pinMode in setup); the edge ISRs below read
   // GPT2_CNT. Same pad settings as the capture path.
   IOMUXC_SW_PAD_CTL_PAD_GPIO_AD_B1_03 = 0x13000;
@@ -806,14 +809,14 @@ void gpt2_extclk_capture_init()
 
   GPT2_CR |= GPT_CR_EN;
 
-#if OWTT_GPIO_CAPTURE
+#if OWTT_BENCH_GPIO_CAPTURE
   attachInterrupt(digitalPinToInterrupt(PIN_RXS_CAPTURE), rxs_gpio_isr, RISING);
   attachInterrupt(digitalPinToInterrupt(PIN_PPS_CAPTURE), pps_gpio_isr, RISING);
 #endif
 }
 
 
-#if OWTT_GPIO_CAPTURE
+#if OWTT_BENCH_GPIO_CAPTURE
 // The counter is read after interrupt entry and Teensy's GPIO dispatch, so
 // these stamps carry that latency; the capture path above does not.
 static void rxs_gpio_isr()
@@ -825,8 +828,10 @@ static void rxs_gpio_isr()
 
 static void pps_gpio_isr()
 {
-  pps_stamp = GPT2_CNT;
+  const uint32_t stamp = GPT2_CNT;
+  pps_stamp = stamp;
   pps_pending = true;
+  bench_note_pps(stamp);
 }
 #endif
 
@@ -1037,6 +1042,9 @@ void process_timing_events()
     uint32_t t = pps_stamp;
     pps_pending = false;
     interrupts();
+#if OWTT_BENCH_LOAD
+    t = bench_quantize_stamp(t, true);
+#endif
 
     // Holdover experiment, or a bench $ZZEROSTART epoch: drop real PPS
     // captures so the OCXO train keeps the timebase until it is cleared.
@@ -1069,6 +1077,9 @@ void process_timing_events()
     uint32_t t = recv_flag_stamp;
     recv_flag_pending = false;
     interrupts();
+#if OWTT_BENCH_LOAD
+    t = bench_quantize_stamp(t, false);
+#endif
 
     handle_rxs_event(t);
   }

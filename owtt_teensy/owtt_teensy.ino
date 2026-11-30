@@ -27,6 +27,9 @@
 #include "owtt_rx.h"
 #include "owtt_host.h"
 #include "owtt_epd.h"
+#if OWTT_BENCH_LOAD
+#include "owtt_load.h"
+#endif
 
 
 // =======================================================
@@ -68,7 +71,7 @@ void setup()
   // One line so a bag shows whether the boot probe found the breakout.
   // Absent: no painter thread and no further SPI to the panel.
   host_send_line(owtt_epd_present() ? "#EPD,PRESENT" : "#EPD,ABSENT");
-  host_send_line(OWTT_GPIO_CAPTURE ? "#CAPTURE,GPIO" : "#CAPTURE,GPT2");
+  host_send_line(OWTT_BENCH_GPIO_CAPTURE ? "#CAPTURE,GPIO,PPSDT" : "#CAPTURE,GPT2");
 }
 
 
@@ -142,5 +145,10 @@ void loop()
 
   // Die temperature: idle-path only, after timing and serial have run.
   service_die_temp();
+
+#if OWTT_BENCH_LOAD
+  // Bench load ($ZLOAD) and #PPSDT lines; idle unless asked for.
+  bench_load_service();
+#endif
 }
 

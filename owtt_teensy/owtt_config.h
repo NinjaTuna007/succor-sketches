@@ -85,11 +85,28 @@ static constexpr uint8_t PIN_OCXO = 14;
 static constexpr uint8_t PIN_RXS_CAPTURE   = 15;
 static constexpr uint8_t PIN_PPS_CAPTURE   = 40;
 
-// 0: the GPT2 input-capture unit latches the counter on the PPS and RxS edges.
-// 1: GPIO interrupts on the same pins read GPT2_CNT in the ISR instead, so
-//    interrupt entry latency lands in both stamps. For comparing the two.
-#ifndef OWTT_GPIO_CAPTURE
-#define OWTT_GPIO_CAPTURE 0
+// Bench build. 1 compiles in the load generator (owtt_load.cpp: $ZLOAD,
+// $ZGPIOPRIO, $ZTICKHZ) and allows OWTT_BENCH_GPIO_CAPTURE. Sticks and LoLo
+// run 0: GPT2 input capture and none of the bench commands.
+#ifndef OWTT_BENCH_LOAD
+#define OWTT_BENCH_LOAD 0
+#endif
+#ifdef OWTT_GPIO_CAPTURE
+#error "OWTT_GPIO_CAPTURE is gone: use OWTT_BENCH_LOAD 1 + OWTT_BENCH_GPIO_CAPTURE 1"
+#endif
+
+// Bench build only. 0: the GPT2 input-capture unit latches the counter on the
+// PPS and RxS edges, as in the field. 1: GPIO interrupts on the same pins read
+// GPT2_CNT in the ISR instead, so interrupt entry latency lands in both stamps,
+// and every PPS interval goes out as #PPSDT in OCXO ticks. PPS is ns-accurate
+// and the OCXO is steady, so a late PPS interrupt shows as a +d / -d pair
+// against the median interval. The pad cannot feed GPT2 capture and the GPIO
+// interrupt at once, with or without SION, so it is one or the other.
+#ifndef OWTT_BENCH_GPIO_CAPTURE
+#define OWTT_BENCH_GPIO_CAPTURE 0
+#endif
+#if OWTT_BENCH_GPIO_CAPTURE && !OWTT_BENCH_LOAD
+#error "OWTT_BENCH_GPIO_CAPTURE needs OWTT_BENCH_LOAD 1: it is a bench build"
 #endif
 
 // External 10 MHz clock / (0 + 1) = 10 MHz GPT2 tick (one raw OCXO cycle).

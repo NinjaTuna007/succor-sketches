@@ -11,6 +11,9 @@
 #include "owtt_mode.h"
 #include "owtt_tx.h"
 #include "owtt_rx.h"
+#if OWTT_BENCH_LOAD
+#include "owtt_load.h"
+#endif
 
 
 // $Z commands the timing and receiver code own. gnss and tx answer their
@@ -20,6 +23,12 @@ static bool handle_experiment_command(const char *line)
   if (line == NULL) {
     return false;
   }
+
+#if OWTT_BENCH_LOAD
+  if (bench_load_command(line)) {
+    return true;
+  }
+#endif
 
   if (handle_tx_command(line)) {
     return true;
